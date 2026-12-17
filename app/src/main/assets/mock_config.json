@@ -1,5 +1,5 @@
 {
   "fetchMode": "NORMAL",
   "operationMode": "ACCEPTED",
-  "operatorSource": "PUBLIC"
+  "operatorSource": "MOCK"
 }
