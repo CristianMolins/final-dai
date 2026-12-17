@@ -26,18 +26,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ar.edu.dai.robotmonitor.data.antiguedadSegundos
 import ar.edu.dai.robotmonitor.data.esCritico
+import ar.edu.dai.robotmonitor.data.motivoBloqueo
 import ar.edu.dai.robotmonitor.local.RobotEntity
 
 @Composable
 fun RobotScreen(vm: RobotViewModel) {
     val visibles by vm.visibles.collectAsStateWithLifecycle()
-    val cargando by vm.cargando.collectAsStateWithLifecycle()
     val todos by vm.todos.collectAsStateWithLifecycle()
     val estado by vm.estado.collectAsStateWithLifecycle()
-    val resultado by vm.resultado.collectAsStateWithLifecycle()
+    val cargando by vm.cargando.collectAsStateWithLifecycle()
     val soloCriticos by vm.soloCriticos.collectAsStateWithLifecycle()
     val busqueda by vm.busqueda.collectAsStateWithLifecycle()
+    val solicitudes by vm.solicitudes.collectAsStateWithLifecycle()
+    val ahora by vm.ahora.collectAsStateWithLifecycle()
     val operadorCargando by vm.operadorCargando.collectAsStateWithLifecycle()
     val operadorMensaje by vm.operadorMensaje.collectAsStateWithLifecycle()
 
@@ -82,7 +85,6 @@ fun RobotScreen(vm: RobotViewModel) {
                         modifier = Modifier.fillMaxWidth()) { Text("Actualizar") }
                     if (cargando) LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(mensajeFlota(estado, todos.isEmpty()), style = MaterialTheme.typography.bodyMedium)
-                    Text("Resultado: $resultado", style = MaterialTheme.typography.bodyMedium)
                 }
             }
             item { Text("Robots: ${visibles.size}", style = MaterialTheme.typography.titleMedium) }
@@ -90,7 +92,9 @@ fun RobotScreen(vm: RobotViewModel) {
                 item { Text("Ningún robot coincide con el filtro o la búsqueda.") }
             }
             items(visibles, key = { it.id }) { robot ->
-                RobotCard(robot, onOperation = { vm.solicitar(robot.id) })
+                val solicitud = solicitudes[robot.id]
+                val motivo = motivoBloqueo(robot, solicitud is EstadoSolicitud.EnCurso, ahora)
+                RobotCard(robot, ahora, solicitud, motivo, onOperation = { vm.solicitar(robot.id) })
             }
         }
     }
@@ -106,8 +110,22 @@ private fun mensajeFlota(estado: EstadoFlota, flotaVacia: Boolean): String = whe
         else "No se pudo actualizar. Se muestran los últimos datos guardados."
 }
 
+private fun textoSolicitud(solicitud: EstadoSolicitud): String = when (solicitud) {
+    EstadoSolicitud.EnCurso -> "Solicitud en curso..."
+    EstadoSolicitud.Aceptada -> "Solicitud aceptada por el gateway. No confirma que el robot la haya ejecutado."
+    is EstadoSolicitud.Rechazada -> "Solicitud rechazada: ${solicitud.detalle}"
+    EstadoSolicitud.Desconocida -> "Resultado desconocido: no hubo respuesta. No se reenvía automáticamente."
+    is EstadoSolicitud.NoPermitida -> "No se envió: ${solicitud.motivo}."
+}
+
 @Composable
-private fun RobotCard(robot: RobotEntity, onOperation: () -> Unit) {
+private fun RobotCard(
+    robot: RobotEntity,
+    ahora: Long,
+    solicitud: EstadoSolicitud?,
+    motivo: String?,
+    onOperation: () -> Unit
+) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("${robot.id} · ${robot.name}", style = MaterialTheme.typography.titleMedium)
@@ -115,10 +133,15 @@ private fun RobotCard(robot: RobotEntity, onOperation: () -> Unit) {
             Text("Batería: ${robot.battery}% · Estado: ${robot.status}" + if (robot.esCritico()) " · CRÍTICO" else "")
             LinearProgressIndicator(progress = (robot.battery / 100f).coerceIn(0f, 1f),
                 modifier = Modifier.fillMaxWidth())
-            val seconds = ((System.currentTimeMillis() - robot.updatedAt) / 1000L).coerceAtLeast(0)
-            Text("Antigüedad al renderizar: ${seconds}s", style = MaterialTheme.typography.bodySmall)
-            Button(onClick = onOperation, modifier = Modifier.fillMaxWidth()) {
+            Text("Antigüedad del dato: ${robot.antiguedadSegundos(ahora)} s", style = MaterialTheme.typography.bodySmall)
+            Button(onClick = onOperation, enabled = motivo == null, modifier = Modifier.fillMaxWidth()) {
                 Text("Solicitar operación")
+            }
+            if (motivo != null && solicitud !is EstadoSolicitud.EnCurso) {
+                Text("No disponible: $motivo.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (solicitud != null) {
+                Text(textoSolicitud(solicitud), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
