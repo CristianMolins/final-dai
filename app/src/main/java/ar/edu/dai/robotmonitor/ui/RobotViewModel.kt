@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import ar.edu.dai.robotmonitor.data.RobotRepository
+import ar.edu.dai.robotmonitor.data.esCritico
 import ar.edu.dai.robotmonitor.local.RobotDatabase
 import ar.edu.dai.robotmonitor.local.RobotEntity
 import ar.edu.dai.robotmonitor.mock.MockSettings
@@ -54,14 +55,17 @@ class RobotViewModel(app: Application, private val guardado: SavedStateHandle) :
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, EstadoFlota.CARGA_INICIAL)
 
+    val soloCriticos: StateFlow<Boolean> = guardado.getStateFlow("solo_criticos", false)
     val busqueda: StateFlow<String> = guardado.getStateFlow("busqueda", "")
 
+    fun cambiarFiltro(activo: Boolean) { guardado["solo_criticos"] = activo }
     fun cambiarBusqueda(texto: String) { guardado["busqueda"] = texto }
 
     val visibles: StateFlow<List<RobotEntity>> =
-        combine(filas, busqueda) { lista, texto ->
+        combine(filas, soloCriticos, busqueda) { lista, criticos, texto ->
             (lista ?: emptyList()).filter { robot ->
-                robot.name.contains(texto, ignoreCase = true) || robot.id.contains(texto, ignoreCase = true)
+                (!criticos || robot.esCritico()) &&
+                    (robot.name.contains(texto, ignoreCase = true) || robot.id.contains(texto, ignoreCase = true))
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 

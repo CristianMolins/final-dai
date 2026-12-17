@@ -3,9 +3,12 @@ package ar.edu.dai.robotmonitor.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -15,12 +18,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ar.edu.dai.robotmonitor.data.esCritico
 import ar.edu.dai.robotmonitor.local.RobotEntity
 
 @Composable
@@ -30,6 +36,7 @@ fun RobotScreen(vm: RobotViewModel) {
     val todos by vm.todos.collectAsStateWithLifecycle()
     val estado by vm.estado.collectAsStateWithLifecycle()
     val resultado by vm.resultado.collectAsStateWithLifecycle()
+    val soloCriticos by vm.soloCriticos.collectAsStateWithLifecycle()
     val busqueda by vm.busqueda.collectAsStateWithLifecycle()
     val operadorCargando by vm.operadorCargando.collectAsStateWithLifecycle()
     val operadorMensaje by vm.operadorMensaje.collectAsStateWithLifecycle()
@@ -63,6 +70,13 @@ fun RobotScreen(vm: RobotViewModel) {
                     modifier = Modifier.fillMaxWidth())
             }
             item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = soloCriticos, onCheckedChange = { vm.cambiarFiltro(it) })
+                    Spacer(Modifier.width(10.dp))
+                    Text("Solo críticos (ERROR o batería menor a 20%)")
+                }
+            }
+            item {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Button(onClick = { vm.actualizar() }, enabled = !cargando,
                         modifier = Modifier.fillMaxWidth()) { Text("Actualizar") }
@@ -72,6 +86,9 @@ fun RobotScreen(vm: RobotViewModel) {
                 }
             }
             item { Text("Robots: ${visibles.size}", style = MaterialTheme.typography.titleMedium) }
+            if (todos.isNotEmpty() && visibles.isEmpty()) {
+                item { Text("Ningún robot coincide con el filtro o la búsqueda.") }
+            }
             items(visibles, key = { it.id }) { robot ->
                 RobotCard(robot, onOperation = { vm.solicitar(robot.id) })
             }
@@ -95,7 +112,7 @@ private fun RobotCard(robot: RobotEntity, onOperation: () -> Unit) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("${robot.id} · ${robot.name}", style = MaterialTheme.typography.titleMedium)
             Text("Sector: ${robot.sector}")
-            Text("Batería: ${robot.battery}% · Estado: ${robot.status}")
+            Text("Batería: ${robot.battery}% · Estado: ${robot.status}" + if (robot.esCritico()) " · CRÍTICO" else "")
             LinearProgressIndicator(progress = (robot.battery / 100f).coerceIn(0f, 1f),
                 modifier = Modifier.fillMaxWidth())
             val seconds = ((System.currentTimeMillis() - robot.updatedAt) / 1000L).coerceAtLeast(0)
