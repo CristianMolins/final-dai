@@ -1,41 +1,66 @@
 package ar.edu.dai.robotmonitor.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import ar.edu.dai.robotmonitor.data.RobotRepository
+import ar.edu.dai.robotmonitor.local.RobotDatabase
+import ar.edu.dai.robotmonitor.local.RobotEntity
 import ar.edu.dai.robotmonitor.mock.MockSettings
 import ar.edu.dai.robotmonitor.remote.ApiClient
-import ar.edu.dai.robotmonitor.remote.RobotDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+enum class EstadoFlota { CARGA_INICIAL, CON_DATOS, VACIA_CONFIRMADA, ERROR_SIN_DATOS, ERROR_CON_DATOS }
+
 class RobotViewModel(app: Application, private val guardado: SavedStateHandle) : AndroidViewModel(app) {
 
-    private val repo = RobotRepository(ApiClient(MockSettings(app)))
+    private val repo = RobotRepository(
+        ApiClient(MockSettings(app)),
+        RobotDatabase.get(app).robotDao(),
+        app.getSharedPreferences("flota", Context.MODE_PRIVATE)
+    )
 
-    private val _robots = MutableStateFlow<List<RobotDto>>(emptyList())
+    private val filas: StateFlow<List<RobotEntity>?> =
+        repo.robots.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val todos: StateFlow<List<RobotEntity>> =
+        filas.map { it ?: emptyList() }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _cargando = MutableStateFlow(false)
     val cargando = _cargando.asStateFlow()
 
-    private val _mensaje = MutableStateFlow("Sin información")
-    val mensaje = _mensaje.asStateFlow()
+    private val _huboError = MutableStateFlow(false)
+
+    val estado: StateFlow<EstadoFlota> =
+        combine(filas, repo.huboSync, _cargando, _huboError) { lista, huboSync, _, error ->
+            if (lista == null) return@combine EstadoFlota.CARGA_INICIAL
+            val hayDatos = lista.isNotEmpty() || huboSync
+            when {
+                !hayDatos && error -> EstadoFlota.ERROR_SIN_DATOS
+                !hayDatos -> EstadoFlota.CARGA_INICIAL
+                error -> EstadoFlota.ERROR_CON_DATOS
+                lista.isEmpty() -> EstadoFlota.VACIA_CONFIRMADA
+                else -> EstadoFlota.CON_DATOS
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, EstadoFlota.CARGA_INICIAL)
 
     val busqueda: StateFlow<String> = guardado.getStateFlow("busqueda", "")
 
     fun cambiarBusqueda(texto: String) { guardado["busqueda"] = texto }
 
-    val visibles: StateFlow<List<RobotDto>> =
-        combine(_robots, busqueda) { lista, texto ->
-            lista.filter { robot ->
+    val visibles: StateFlow<List<RobotEntity>> =
+        combine(filas, busqueda) { lista, texto ->
+            (lista ?: emptyList()).filter { robot ->
                 robot.name.contains(texto, ignoreCase = true) || robot.id.contains(texto, ignoreCase = true)
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -45,12 +70,12 @@ class RobotViewModel(app: Application, private val guardado: SavedStateHandle) :
         _cargando.value = true
         viewModelScope.launch {
             try {
-                _robots.value = repo.obtenerRobots()
-                _mensaje.value = "Consulta finalizada"
+                repo.actualizar()
+                _huboError.value = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _mensaje.value = "No se pudo consultar la flota"
+                _huboError.value = true
             } finally {
                 _cargando.value = false
             }

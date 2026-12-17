@@ -21,13 +21,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import ar.edu.dai.robotmonitor.remote.RobotDto
+import ar.edu.dai.robotmonitor.local.RobotEntity
 
 @Composable
 fun RobotScreen(vm: RobotViewModel) {
     val visibles by vm.visibles.collectAsStateWithLifecycle()
     val cargando by vm.cargando.collectAsStateWithLifecycle()
-    val mensaje by vm.mensaje.collectAsStateWithLifecycle()
+    val todos by vm.todos.collectAsStateWithLifecycle()
+    val estado by vm.estado.collectAsStateWithLifecycle()
     val resultado by vm.resultado.collectAsStateWithLifecycle()
     val busqueda by vm.busqueda.collectAsStateWithLifecycle()
     val operadorCargando by vm.operadorCargando.collectAsStateWithLifecycle()
@@ -66,7 +67,7 @@ fun RobotScreen(vm: RobotViewModel) {
                     Button(onClick = { vm.actualizar() }, enabled = !cargando,
                         modifier = Modifier.fillMaxWidth()) { Text("Actualizar") }
                     if (cargando) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(mensaje, style = MaterialTheme.typography.bodyMedium)
+                    Text(mensajeFlota(estado, todos.isEmpty()), style = MaterialTheme.typography.bodyMedium)
                     Text("Resultado: $resultado", style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -78,8 +79,18 @@ fun RobotScreen(vm: RobotViewModel) {
     }
 }
 
+private fun mensajeFlota(estado: EstadoFlota, flotaVacia: Boolean): String = when (estado) {
+    EstadoFlota.CARGA_INICIAL -> "Cargando la flota por primera vez..."
+    EstadoFlota.CON_DATOS -> "Datos de la última consulta exitosa."
+    EstadoFlota.VACIA_CONFIRMADA -> "Flota vacía confirmada: el servidor informó cero robots."
+    EstadoFlota.ERROR_SIN_DATOS -> "No se pudo consultar la flota y no hay datos guardados. Tocá Actualizar para reintentar."
+    EstadoFlota.ERROR_CON_DATOS ->
+        if (flotaVacia) "No se pudo actualizar. Último dato confirmado: flota sin robots."
+        else "No se pudo actualizar. Se muestran los últimos datos guardados."
+}
+
 @Composable
-private fun RobotCard(robot: RobotDto, onOperation: () -> Unit) {
+private fun RobotCard(robot: RobotEntity, onOperation: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("${robot.id} · ${robot.name}", style = MaterialTheme.typography.titleMedium)
